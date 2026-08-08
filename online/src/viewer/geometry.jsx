@@ -224,10 +224,44 @@ export const ShapedGeometry = ( props ) =>
     //   https://github.com/pmndrs/react-three-fiber/discussions/2054
     //   https://stackoverflow.com/questions/12168909/blob-from-dataurl
     render( scene, camera ); // The HTML canvas state is only guaranteed immediately after render
-    canvas .toBlob( blob => {
+    let saved = false;
+    const saveOnce = blob => {
+      if ( saved || !blob?.size )
+        return;
+      saved = true;
       console.log( `Captured ${mimeType} image of size ${blob.size} bytes` );
       saveBlob( blob );
-    }, mimeType );
+    }
+    const captureDataUrl = () => {
+      if ( saved )
+        return;
+      try {
+        fetch( canvas .toDataURL( mimeType ) )
+          .then( response => response .blob() )
+          .then( saveOnce )
+          .catch( error => console.warn( `Unable to capture ${mimeType} data URL:`, error ) );
+      } catch ( error ) {
+        console.warn( `Unable to capture ${mimeType} data URL:`, error );
+      }
+    }
+    if ( typeof canvas .toBlob !== 'function' ) {
+      captureDataUrl();
+      return;
+    }
+    const fallbackTimer = setTimeout( captureDataUrl, 250 );
+    try {
+      canvas .toBlob( blob => {
+        clearTimeout( fallbackTimer );
+        if ( blob?.size )
+          saveOnce( blob );
+        else
+          captureDataUrl();
+      }, mimeType );
+    } catch ( error ) {
+      clearTimeout( fallbackTimer );
+      console.warn( `Unable to capture ${mimeType} Blob:`, error );
+      captureDataUrl();
+    }
   }
   setCapturer( { capture } );
 

@@ -2,6 +2,9 @@
 
 Online vZome is a web application, but also a set of related web applications (and web components) using shared code.
 
+Self-hosting applications can connect the editor to their own model storage with the optional
+[host-provided persistence API](developer-docs/host-persistence.md).
+
 There are three ways you can work with this code.
 Option 1 requires nothing but your existing web browser.
 Options 2 and 3 both require [Visual Studio Code](https://code.visualstudio.com/)

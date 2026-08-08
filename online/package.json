@@ -6,7 +6,8 @@
     "build": "node scripts/prod-build.mjs",
     "nolegacy": "node scripts/test-app.mjs nolegacy",
     "dev": "node scripts/test-app.mjs",
-    "https": "node scripts/test-https.mjs"
+    "https": "node scripts/test-https.mjs",
+    "test:persistence": "node --test src/app/framework/persistence.test.mjs"
   },
   "dependencies": {
     "@kobalte/core": "^0.13.3",

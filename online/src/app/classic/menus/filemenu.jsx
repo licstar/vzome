@@ -2,6 +2,7 @@
 import { createEffect, createSignal, mergeProps, onMount } from "solid-js";
 
 import { controllerProperty, useEditor } from '../../framework/context/editor.jsx';
+import { browserPersistenceProvider } from '../../framework/persistence.mjs';
 import { suspendMenuKeyEvents } from '../context/commands.jsx';
 import { saveFileAs, openFile, saveTextFileAs, } from "../../../viewer/util/files.js";
 
@@ -14,6 +15,7 @@ import { useViewer, EXPORT_FORMATS } from "../../../viewer/context/viewer.jsx";
 
 const queryParams = new URLSearchParams( window.location.search );
 const relativeUrl = queryParams.get( 'design' );
+const persistenceProvider = browserPersistenceProvider();
 
 // Must make this absolute before the worker tries to, with the wrong base URL
 const url = ( relativeUrl && new URL( relativeUrl, window.location ) .toString() );
@@ -134,8 +136,30 @@ export const FileMenu = () =>
     } );
   }
 
-  // Open the design indicated in the query string, if any
-  onMount( () => ( url && url.endsWith( ".vZome" ) ) ? openUrl( url ) : doCreate( 'golden' ) );
+  const loadPersistedDesign = async () =>
+  {
+    try {
+      const design = await persistenceProvider.load();
+      if ( !design )
+        return doCreate( 'golden' );
+      if ( typeof design.contents !== 'string' )
+        throw new Error( 'The persistence provider did not return vZome text content.' );
+      setState( 'persistenceReadOnly', !!design.readOnly );
+      const name = design.name || 'untitled.vZome';
+      openDesignFile( new File( [ design.contents ], name, {
+        type: design.mimeType || 'application/vnd.vzome+xml',
+      } ), false );
+    } catch ( error ) {
+      console.error( 'Persistence load failed:', error );
+      setProblem( error?.message || 'Unable to load the persisted vZome design.' );
+    }
+  }
+
+  // A host persistence provider takes precedence over the legacy design URL.
+  onMount( () => persistenceProvider?.load
+    ? loadPersistedDesign()
+    : ( url && url.endsWith( ".vZome" ) ) ? openUrl( url ) : doCreate( 'golden' )
+  );
 
   const [ svgPreview, setSvgPreview ] = createSignal( false );
 
@@ -210,7 +234,7 @@ export const FileMenu = () =>
         <Divider/>
 
         <MenuAction label="Close" disabled={true} />
-        <CommandAction label="Save..."    action="Save" />
+        <CommandAction label="Save..."    action="Save" disabled={state.persistenceReadOnly} />
         <CommandAction label="Save As..." action="SaveAs" />
         <MenuAction label="Save Template..." disabled={true} />
 

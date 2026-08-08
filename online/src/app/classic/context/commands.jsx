@@ -2,9 +2,15 @@
 import { createContext, useContext } from "solid-js";
 
 import { subController, useEditor } from "../../framework/context/editor.jsx";
+import {
+  browserPersistenceProvider,
+  designNameFromFileName,
+  persistenceFileName,
+} from "../../framework/persistence.mjs";
 import { useSymmetry } from './symmetry.jsx';
 import { saveTextFileAs, saveTextFile } from "../../../viewer/util/files.js";
 import { useViewer } from "../../../viewer/context/viewer.jsx";
+import { useImageCapture } from "../../../viewer/context/export.jsx";
 
 let menuKeyEventsSuspended = false;
 
@@ -17,16 +23,61 @@ export const CommandsProvider = props =>
 {
   const { rootController, controllerAction, state, setState, setEdited } = useEditor();
   const { showPolytopesDialog, symmetryController } = useSymmetry();
-  const { exportAs } = useViewer();
+  const { exportAs, setProblem } = useViewer();
+  const { captureImage } = useImageCapture();
+  const persistenceProvider = browserPersistenceProvider();
   const globalAction   = action => () => controllerAction( rootController(), action );
   const undoRedoAction = action => () => controllerAction( subController( rootController(), 'undoRedo' ), action );
   const symmetryAction = ( symm, action ) => () => controllerAction( subController( rootController(), `symmetry.${symm}` ), action );
   
+  const markSaved = name =>
+  {
+    setState( 'designName', designNameFromFileName( name ) );
+    controllerAction( rootController(), 'clearChanges' );
+    setEdited( false );
+  }
+
+  const captureThumbnail = async () =>
+  {
+    for ( const format of [ 'image/webp', 'image/png' ] ) {
+      try {
+        const thumbnail = await Promise.race( [
+          captureImage( format ),
+          new Promise( ( _, reject ) =>
+            setTimeout( () => reject( new Error( `Image capture timed out for ${format}.` ) ), 2000 )
+          ),
+        ] );
+        if ( thumbnail?.size )
+          return thumbnail;
+      } catch ( error ) {
+        console.warn( `Unable to capture a ${format} persistence thumbnail:`, error );
+      }
+    }
+    return undefined;
+  }
+
+  const saveWithProvider = async text =>
+  {
+    if ( !persistenceProvider?.save || state.persistenceReadOnly )
+      throw new Error( 'This design is read-only.' );
+    const name = persistenceFileName( state?.designName );
+    const thumbnail = await captureThumbnail();
+    const result = await persistenceProvider.save( {
+      name,
+      contents: text,
+      mimeType: 'application/vnd.vzome+xml',
+      thumbnail,
+    } );
+    markSaved( result?.name || name );
+  }
+
   const doSave = ( chooseFile = false ) =>
   {
     let name;
     exportAs( 'vZome' )
-      .then( text => {
+      .then( async text => {
+        if ( persistenceProvider?.save && !chooseFile )
+          return saveWithProvider( text );
         name = state?.designName || 'untitled';
         const mimeType = 'application/xml';
         if ( state.fileHandle && !chooseFile )
@@ -35,19 +86,21 @@ export const CommandsProvider = props =>
           return saveTextFileAs( name + '.vZome', text, mimeType );
       })
       .then( result => {
+        if ( !result )
+          return;
         const { handle, success } = result;
         if ( success ) {
           if ( !!handle ) { // file system API supported
             setState( 'fileHandle', handle );
             name = handle.name;
-            if ( name .toLowerCase() .endsWith( '.vZome' .toLowerCase() ) )
-              name = name .substring( 0, name.length - 6 );
           }
-          setState( 'designName', name ); // cooperatively managed by both worker and client
-          controllerAction( rootController(), 'clearChanges' );
-          setEdited( false );
+          markSaved( name );
         }
       })
+      .catch( error => {
+        console.error( 'Save failed:', error );
+        setProblem( error?.message || 'Unable to save the vZome design.' );
+      } );
   }
   
   const doCut = () =>
